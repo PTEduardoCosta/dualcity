@@ -9,6 +9,12 @@ type NavItem = {
 
 const NAV_ITEMS: NavItem[] = [
   {
+    label: "Simulação",
+    description: "Dashboard live dos bots e da cidade.",
+    href: "/sim",
+    status: "active",
+  },
+  {
     label: "Perfil",
     description: "Resumo da personagem, energia e reputação.",
     href: "#perfil",
@@ -30,7 +36,7 @@ const NAV_ITEMS: NavItem[] = [
     label: "Rede Social",
     description: "Alianças, comunicações e cargos.",
     href: "#rede",
-    status: "disabled",
+    status: "active",
   },
 ];
 
@@ -46,7 +52,7 @@ export function DashboardSidebar() {
         </h1>
         <p className="text-sm text-zinc-500">
           Usa esta coluna para navegar entre os subsistemas do MVP. Perfil,
-          ações e economia estão activos nesta fase.
+          ações, economia e rede social estão activos.
         </p>
       </header>
 

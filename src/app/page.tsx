@@ -7,6 +7,7 @@ import { PlayerStatusCard } from "@/components/dashboard/player-status-card";
 import { DashboardSidebar } from "@/components/dashboard/sidebar";
 import { ClusterStatusCard } from "@/components/dashboard/cluster-status-card";
 import { ElectionCard } from "@/components/dashboard/election-card";
+import { SocialCard } from "@/components/dashboard/social-card";
 import { EconomyCard } from "@/components/dashboard/economy-card";
 import { ActionsCard } from "@/components/dashboard/actions-card";
 import { SeasonEpochBanner } from "@/components/dashboard/season-epoch-banner";
@@ -14,6 +15,8 @@ import { loadActiveElectionForPlayer } from "@/lib/game/elections-db";
 import { loadPlayerMissionState } from "@/lib/game/actions-db";
 import { loadPlayerEconomyState } from "@/lib/game/economy-db";
 import type { PlayerEconomyState } from "@/lib/game/economy-db";
+import { loadPlayerSocialState } from "@/lib/game/social-db";
+import type { PlayerSocialState } from "@/lib/game/social";
 import { ensurePlayerGovernance } from "@/lib/game/governance-db";
 import type { ActiveElectionState } from "@/lib/game/elections-db";
 import type { PlayerMissionState } from "@/lib/game/actions-db";
@@ -83,6 +86,7 @@ export default async function Home() {
   let electionState: ActiveElectionState | null = null;
   let missionState: PlayerMissionState | null = null;
   let economyState: PlayerEconomyState | null = null;
+  let socialState: PlayerSocialState | null = null;
 
   if (isAuthenticated && user) {
     const { data: player, error: playerError } = await supabase
@@ -279,6 +283,12 @@ export default async function Home() {
       playerProfile.id,
       playerProfile.city_id,
     );
+
+    socialState = await loadPlayerSocialState(
+      playerProfile.id,
+      playerProfile.city_id,
+      governanceState?.junta?.id ?? null,
+    );
   }
 
   return (
@@ -337,6 +347,8 @@ export default async function Home() {
           ) : null}
 
           {economyState ? <EconomyCard state={economyState} /> : null}
+
+          {socialState ? <SocialCard state={socialState} /> : null}
 
           <section className="grid gap-6 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
             <h2 className="text-xl font-semibold text-zinc-900">
@@ -518,8 +530,10 @@ export default async function Home() {
           </section>
 
           <section
-            id="rede"
-            className="grid gap-4 rounded-2xl border border-dashed border-zinc-300 bg-white/70 p-6 text-sm text-zinc-500"
+            id="rede-fallback"
+            className={`grid gap-4 rounded-2xl border border-dashed border-zinc-300 bg-white/70 p-6 text-sm text-zinc-500 ${
+              socialState ? "hidden" : ""
+            }`}
           >
             <h2 className="text-lg font-semibold text-zinc-700">
               Rede Social & Cargos (brevemente)

@@ -24,11 +24,14 @@
     "db:governance": "node scripts/apply-governance.mjs",
     "db:elections": "node scripts/apply-sql.mjs elections.sql",
     "db:economy": "node scripts/apply-sql.mjs economy.sql economy-seeds.sql",
+    "db:missions": "node scripts/build-missions-seed.mjs && node scripts/apply-sql.mjs missions-seeds.sql",
     "db:migrate": "node scripts/apply-sql.mjs governance.sql governance-seeds.sql elections.sql economy.sql economy-seeds.sql",
     "sim:seed": "node scripts/seed-bots.mjs",
     "sim:seed:reset": "node scripts/seed-bots.mjs --reset",
     "sim:run": "node scripts/run-simulation.mjs",
-    "sim": "node scripts/seed-bots.mjs --reset && node scripts/run-simulation.mjs"
+    "sim": "node scripts/build-missions-seed.mjs && node scripts/apply-sql.mjs missions-seeds.sql && node scripts/seed-bots.mjs --reset --count=20 && node scripts/run-simulation.mjs",
+    "sim:scale": "node scripts/seed-bots.mjs --reset --count=500 && node scripts/run-simulation.mjs --rounds=2",
+    "sim:watch": "echo Abre http://localhost:3000/sim noutro tab e corre npm run sim:scale"
   },
   "dependencies": {
     "@supabase/ssr": "^0.7.0",

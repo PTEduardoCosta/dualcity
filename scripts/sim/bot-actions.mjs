@@ -96,95 +96,233 @@ export async function evaluateCityGovernance(admin, cityId) {
   }
 
   if (mergePair && cityLevel >= 2 && !existing.has("T04_junta_formed")) {
-    const code = `junta_${mergePair.clusterA.code}_${mergePair.clusterB.code}`.slice(
-      0,
-      60,
-    );
-    const name = `Junta ${mergePair.clusterA.name} + ${mergePair.clusterB.name}`;
-
-    const { data: junta } = await admin
-      .from("juntas")
-      .insert({ city_id: cityId, code, name, status: "forming" })
-      .select("id")
-      .single();
-
-    if (junta) {
-      const totalPlayers =
-        (mergePair.clusterA.player_count ?? 0) +
-        (mergePair.clusterB.player_count ?? 0);
-
-      await admin
-        .from("clusters")
-        .update({ status: "merged", merged_into_junta_id: junta.id })
-        .in("id", [mergePair.clusterA.id, mergePair.clusterB.id]);
-
-      await admin
-        .from("players")
-        .update({ junta_id: junta.id })
-        .in("cluster_id", [mergePair.clusterA.id, mergePair.clusterB.id]);
-
-      await admin
-        .from("juntas")
-        .update({ status: "active", active_players: totalPlayers })
-        .eq("id", junta.id);
-
+    const formed = await formJuntaFromClusters(admin, cityId, mergePair);
+    if (formed) {
       await record("T04_junta_formed", {
-        junta_id: junta.id,
+        junta_id: formed.id,
         cluster_ids: [mergePair.clusterA.id, mergePair.clusterB.id],
       });
 
       if (!existing.has("T05_offices_l2_open")) {
-        const { data: existingElection } = await admin
-          .from("elections")
-          .select("id")
-          .eq("scope_type", "junta")
-          .eq("scope_id", junta.id)
-          .eq("status", "open")
-          .maybeSingle();
-
-        if (!existingElection) {
-          const { data: election } = await admin
-            .from("elections")
-            .insert({
-              office_type_code: "presidente_junta",
-              scope_type: "junta",
-              scope_id: junta.id,
-              city_id: cityId,
-            })
-            .select("id")
-            .single();
-
-          if (election) {
-            const { data: members } = await admin
-              .from("players")
-              .select("id, display_name")
-              .eq("junta_id", junta.id)
-              .eq("is_initialized", true);
-
-            if (members?.length) {
-              await admin.from("election_candidates").insert(
-                members.map((member) => ({
-                  election_id: election.id,
-                  player_id: member.id,
-                  display_name: member.display_name,
-                  is_outsider: true,
-                })),
-              );
-            }
-          }
-        }
-
+        await openJuntaElection(admin, cityId, formed.id);
         await record("T05_offices_l2_open", {
-          junta_id: junta.id,
+          junta_id: formed.id,
           office_type_code: "presidente_junta",
         });
       }
     }
   }
 
+  let extraJuntas = 0;
+  while (cityLevel >= 2 && extraJuntas < 100) {
+    const { data: freshClusters } = await admin
+      .from("cluster_overview")
+      .select(
+        "id, city_id, code, name, status, active_players, merged_into_junta_id, created_at, player_count",
+      )
+      .eq("city_id", cityId);
+
+    const nextPair = findMergePair(freshClusters ?? []);
+    if (!nextPair) break;
+
+    const formed = await formJuntaFromClusters(admin, cityId, nextPair);
+    if (!formed) break;
+
+    extraJuntas += 1;
+    await openJuntaElection(admin, cityId, formed.id);
+  }
+
   await admin.from("cities").update({ level: cityLevel }).eq("id", cityId);
 
-  return { applied, cityLevel, playerCount: playerCount ?? 0, mergePair: Boolean(mergePair) };
+  await syncJuntaMembership(admin, cityId);
+  await syncCityAggregates(admin, cityId);
+
+  return {
+    applied,
+    cityLevel,
+    playerCount: playerCount ?? 0,
+    mergePair: Boolean(mergePair),
+    extraJuntas,
+  };
+}
+
+async function formJuntaFromClusters(admin, cityId, mergePair) {
+  const code = `junta_${mergePair.clusterA.code}_${mergePair.clusterB.code}`.slice(0, 60);
+  const name = `Junta ${mergePair.clusterA.name} + ${mergePair.clusterB.name}`;
+
+  const { data: junta } = await admin
+    .from("juntas")
+    .insert({ city_id: cityId, code, name, status: "forming" })
+    .select("id")
+    .single();
+
+  if (!junta) return null;
+
+  const totalPlayers =
+    (mergePair.clusterA.player_count ?? 0) + (mergePair.clusterB.player_count ?? 0);
+
+  await admin
+    .from("clusters")
+    .update({ status: "merged", merged_into_junta_id: junta.id })
+    .in("id", [mergePair.clusterA.id, mergePair.clusterB.id]);
+
+  await admin
+    .from("players")
+    .update({ junta_id: junta.id })
+    .in("cluster_id", [mergePair.clusterA.id, mergePair.clusterB.id]);
+
+  await admin
+    .from("juntas")
+    .update({ status: "active", active_players: totalPlayers })
+    .eq("id", junta.id);
+
+  return junta;
+}
+
+async function openJuntaElection(admin, cityId, juntaId) {
+  const { data: existingElection } = await admin
+    .from("elections")
+    .select("id")
+    .eq("scope_type", "junta")
+    .eq("scope_id", juntaId)
+    .eq("status", "open")
+    .maybeSingle();
+
+  if (existingElection) return existingElection.id;
+
+  const { data: election } = await admin
+    .from("elections")
+    .insert({
+      office_type_code: "presidente_junta",
+      scope_type: "junta",
+      scope_id: juntaId,
+      city_id: cityId,
+    })
+    .select("id")
+    .single();
+
+  if (!election) return null;
+
+  const { data: members } = await admin
+    .from("players")
+    .select("id, display_name")
+    .eq("junta_id", juntaId)
+    .eq("is_initialized", true);
+
+  if (members?.length) {
+    await admin.from("election_candidates").insert(
+      members.map((member) => ({
+        election_id: election.id,
+        player_id: member.id,
+        display_name: member.display_name,
+        is_outsider: true,
+      })),
+    );
+  }
+
+  return election.id;
+}
+
+export async function syncCityAggregates(admin, cityId) {
+  const { data: players } = await admin
+    .from("players")
+    .select("wealth, legal_reputation, criminal_reputation")
+    .eq("city_id", cityId)
+    .eq("is_initialized", true);
+
+  const rows = players ?? [];
+  const count = rows.length;
+  if (count === 0) return null;
+
+  const avg = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const avgLegal = avg(rows.map((row) => Number(row.legal_reputation)));
+  const avgCrime = avg(rows.map((row) => Number(row.criminal_reputation)));
+  const avgWealth = avg(rows.map((row) => Number(row.wealth)));
+  const totalLegal = rows.reduce((sum, row) => sum + Number(row.legal_reputation), 0);
+  const totalCrime = rows.reduce((sum, row) => sum + Number(row.criminal_reputation), 0);
+
+  const repSum = totalLegal + totalCrime;
+  const morality =
+    repSum > 0
+      ? clamp(50 + ((totalLegal - totalCrime) / repSum) * 50, 0, 100)
+      : 50;
+  const economyIndex = round2(avgWealth * count * 0.15);
+
+  await admin
+    .from("cities")
+    .update({
+      population_active: count,
+      morality: round2(morality),
+      economy_index: economyIndex,
+    })
+    .eq("id", cityId);
+
+  return {
+    population: count,
+    morality: round2(morality),
+    economyIndex,
+    avgLegal: Math.round(avgLegal),
+    avgCrime: Math.round(avgCrime),
+    repRatio: avgLegal > 0 ? round2(avgCrime / avgLegal) : null,
+  };
+}
+
+export async function syncJuntaMembership(admin, cityId) {
+  const { data: mergedClusters } = await admin
+    .from("clusters")
+    .select("id, merged_into_junta_id")
+    .eq("city_id", cityId)
+    .eq("status", "merged")
+    .not("merged_into_junta_id", "is", null);
+
+  let synced = 0;
+
+  for (const cluster of mergedClusters ?? []) {
+    const { data: updated } = await admin
+      .from("players")
+      .update({ junta_id: cluster.merged_into_junta_id })
+      .eq("cluster_id", cluster.id)
+      .eq("city_id", cityId)
+      .select("id");
+
+    synced += updated?.length ?? 0;
+  }
+
+  const { data: openElections } = await admin
+    .from("elections")
+    .select("id, scope_id")
+    .eq("city_id", cityId)
+    .eq("scope_type", "junta")
+    .eq("status", "open");
+
+  for (const election of openElections ?? []) {
+    const { data: members } = await admin
+      .from("players")
+      .select("id, display_name")
+      .eq("junta_id", election.scope_id)
+      .eq("is_initialized", true);
+
+    const { data: existingCandidates } = await admin
+      .from("election_candidates")
+      .select("player_id")
+      .eq("election_id", election.id);
+
+    const known = new Set((existingCandidates ?? []).map((row) => row.player_id));
+    const missing = (members ?? []).filter((member) => !known.has(member.id));
+
+    if (missing.length) {
+      await admin.from("election_candidates").insert(
+        missing.map((member) => ({
+          election_id: election.id,
+          player_id: member.id,
+          display_name: member.display_name,
+          is_outsider: true,
+        })),
+      );
+    }
+  }
+
+  return synced;
 }
 
 export async function fastForwardMissions(admin, cityId, minutes = 60) {
@@ -240,7 +378,40 @@ const computeSuccessChance = (action, player) => {
   return clamp(base + bonus, 0.12, 0.92);
 };
 
-export async function botRunMission(admin, player, cityId, preferAlignment) {
+export async function rechargeCityBots(admin, cityId, botIds = null) {
+  const nowIso = new Date().toISOString();
+  let query = admin
+    .from("players")
+    .update({
+      energy: 100,
+      pressure: 10,
+      energy_updated_at: nowIso,
+      pressure_updated_at: nowIso,
+    })
+    .eq("city_id", cityId)
+    .eq("is_initialized", true);
+
+  if (botIds?.length) {
+    query = query.in("id", botIds);
+  }
+
+  const { data } = await query.select("id");
+  return data?.length ?? 0;
+}
+
+export async function loadMissionCatalog(admin) {
+  const { data } = await admin
+    .from("action_types")
+    .select(
+      "id, code, alignment, risk_level, energy_cost, pressure_delta, legal_rep_delta, criminal_rep_delta, duration_minutes",
+    )
+    .order("alignment", { ascending: true })
+    .order("code", { ascending: true });
+
+  return data ?? [];
+}
+
+async function executeMission(admin, player, cityId, action) {
   const { data: running } = await admin
     .from("action_logs")
     .select("id")
@@ -248,23 +419,11 @@ export async function botRunMission(admin, player, cityId, preferAlignment) {
     .eq("status", "running")
     .maybeSingle();
 
-  if (running) return { action: "mission_skip", reason: "busy" };
+  if (running) return { action: "mission_skip", reason: "busy", code: action.code };
 
-  let query = admin
-    .from("action_types")
-    .select(
-      "id, code, alignment, risk_level, energy_cost, pressure_delta, legal_rep_delta, criminal_rep_delta, duration_minutes",
-    )
-    .lte("energy_cost", player.energy);
-
-  if (preferAlignment) {
-    query = query.eq("alignment", preferAlignment);
+  if (player.energy < action.energy_cost) {
+    return { action: "mission_skip", reason: "no_energy", code: action.code };
   }
-
-  const { data: actions } = await query.order("energy_cost", { ascending: true }).limit(5);
-
-  const action = (actions ?? [])[Math.floor(Math.random() * (actions?.length ?? 0))];
-  if (!action) return { action: "mission_skip", reason: "no_energy" };
 
   const nowIso = new Date().toISOString();
   const { data: log } = await admin
@@ -279,7 +438,7 @@ export async function botRunMission(admin, player, cityId, preferAlignment) {
     .select("id")
     .single();
 
-  if (!log) return { action: "mission_fail" };
+  if (!log) return { action: "mission_fail", code: action.code };
 
   if (action.duration_minutes <= 0) {
     const success = Math.random() < computeSuccessChance(action, player);
@@ -330,6 +489,117 @@ export async function botRunMission(admin, player, cityId, preferAlignment) {
   }
 
   return { action: "mission_started", code: action.code };
+}
+
+export async function botRunMission(admin, player, cityId, preferAlignment, actionCode = null) {
+  if (actionCode) {
+    const { data: action } = await admin
+      .from("action_types")
+      .select(
+        "id, code, alignment, risk_level, energy_cost, pressure_delta, legal_rep_delta, criminal_rep_delta, duration_minutes",
+      )
+      .eq("code", actionCode)
+      .maybeSingle();
+
+    if (!action) return { action: "mission_skip", reason: "unknown_code" };
+    return executeMission(admin, player, cityId, action);
+  }
+
+  const { data: running } = await admin
+    .from("action_logs")
+    .select("id")
+    .eq("player_id", player.id)
+    .eq("status", "running")
+    .maybeSingle();
+
+  if (running) return { action: "mission_skip", reason: "busy" };
+
+  let query = admin
+    .from("action_types")
+    .select(
+      "id, code, alignment, risk_level, energy_cost, pressure_delta, legal_rep_delta, criminal_rep_delta, duration_minutes",
+    )
+    .lte("energy_cost", player.energy);
+
+  if (preferAlignment) {
+    query = query.eq("alignment", preferAlignment);
+  }
+
+  const { data: actions } = await query.order("energy_cost", { ascending: true }).limit(5);
+
+  const action = (actions ?? [])[Math.floor(Math.random() * (actions?.length ?? 0))];
+  if (!action) return { action: "mission_skip", reason: "no_energy" };
+
+  return executeMission(admin, player, cityId, action);
+}
+
+export async function sweepMissionCatalog(admin, bots, cityId, catalog, options = {}) {
+  const { onProgress = null } = options;
+  const results = [];
+  let missionIndex = 0;
+
+  const fetchPlayer = async (botId) => {
+    const { data } = await admin
+      .from("players")
+      .select(
+        "id, energy, pressure, wealth, legal_reputation, criminal_reputation, intelligence, strength, charisma, junta_id",
+      )
+      .eq("id", botId)
+      .maybeSingle();
+    return data;
+  };
+
+  const isBotFree = async (botId) => {
+    const { data: running } = await admin
+      .from("action_logs")
+      .select("id")
+      .eq("player_id", botId)
+      .eq("status", "running")
+      .maybeSingle();
+    return !running;
+  };
+
+  const drainRunningMissions = async () => {
+    const fast = await fastForwardMissions(admin, cityId, 120);
+    const completed = await completeDueMissions(admin, cityId);
+    return { fast, completed };
+  };
+
+  while (missionIndex < catalog.length) {
+    let progress = false;
+
+    for (const bot of bots) {
+      if (missionIndex >= catalog.length) break;
+
+      const free = await isBotFree(bot.id);
+      if (!free) continue;
+
+      let player = await fetchPlayer(bot.id);
+      if (!player) continue;
+
+      const mission = catalog[missionIndex];
+      missionIndex += 1;
+      progress = true;
+
+      if (player.energy < mission.energy_cost) {
+        await rechargeCityBots(admin, cityId, [player.id]);
+        player = await fetchPlayer(bot.id);
+        if (!player) continue;
+      }
+
+      const result = await executeMission(admin, player, cityId, mission);
+      results.push({ bot: bot.name, mission: mission.code, ...result });
+      onProgress?.(missionIndex, catalog.length);
+    }
+
+    if (!progress) {
+      await drainRunningMissions();
+    }
+  }
+
+  const drain = await drainRunningMissions();
+
+  return { results, fastForwarded: drain.fast, completed: drain.completed };
 }
 
 export async function completeDueMissions(admin, cityId) {
@@ -582,10 +852,12 @@ export function alignmentFromArchetype(player) {
   return "neutral";
 }
 
-export async function runBotWave(admin, bots, cityId, waveType) {
+export async function runBotWave(admin, bots, cityId, waveType, options = {}) {
+  const { onProgress = null } = options;
   const results = [];
 
-  for (const bot of bots) {
+  for (let index = 0; index < bots.length; index += 1) {
+    const bot = bots[index];
     const { data: player } = await admin
       .from("players")
       .select(
@@ -612,6 +884,7 @@ export async function runBotWave(admin, bots, cityId, waveType) {
     }
 
     results.push({ bot: bot.name, ...result });
+    onProgress?.(index + 1, bots.length);
   }
 
   return results;

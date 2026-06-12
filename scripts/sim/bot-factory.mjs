@@ -16,7 +16,7 @@ const attributeSets = [
 ];
 
 export const buildBotProfile = (index) => {
-  const num = String(index).padStart(2, "0");
+  const num = String(index).padStart(3, "0");
   const attrs = attributeSets[index % attributeSets.length];
   const alignment = ALIGNMENTS[index % ALIGNMENTS.length];
 
@@ -31,13 +31,28 @@ export const buildBotProfile = (index) => {
   };
 };
 
-export async function ensureBotUser(admin, profile) {
-  const { data: list } = await admin.auth.admin.listUsers({ perPage: 500 });
-  const existing = list?.users.find((user) => user.email === profile.email);
+export async function loadAuthUserCache(admin) {
+  const cache = new Map();
+  let page = 1;
 
-  if (existing) {
-    return existing.id;
+  while (true) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) throw new Error(error.message);
+
+    for (const user of data?.users ?? []) {
+      if (user.email) cache.set(user.email, user.id);
+    }
+
+    if ((data?.users?.length ?? 0) < 1000) break;
+    page += 1;
   }
+
+  return cache;
+}
+
+export async function ensureBotUser(admin, profile, userCache = null) {
+  const cached = userCache?.get(profile.email);
+  if (cached) return cached;
 
   const { data, error } = await admin.auth.admin.createUser({
     email: profile.email,
@@ -49,6 +64,7 @@ export async function ensureBotUser(admin, profile) {
     throw new Error(`Create bot user failed (${profile.email}): ${error.message}`);
   }
 
+  userCache?.set(profile.email, data.user.id);
   return data.user.id;
 }
 
@@ -177,12 +193,17 @@ export async function matureClustersForSimulation(admin, cityId, ageDays = 4) {
   return matureIds.length;
 }
 
-export async function seedBots(admin, { count = 15, cityId = LISBOA_CITY_ID, mature = true } = {}) {
+export async function seedBots(
+  admin,
+  { count = 15, cityId = LISBOA_CITY_ID, mature = true, onProgress = null } = {},
+) {
   const bots = [];
+  const userCache = await loadAuthUserCache(admin);
+  const startedAt = Date.now();
 
   for (let i = 1; i <= count; i += 1) {
     const profile = buildBotProfile(i);
-    const authUserId = await ensureBotUser(admin, profile);
+    const authUserId = await ensureBotUser(admin, profile, userCache);
     const player = await upsertBotPlayer(admin, authUserId, profile, cityId);
     const clusterId = await assignBotCluster(admin, player.id, cityId);
 
@@ -193,6 +214,13 @@ export async function seedBots(admin, { count = 15, cityId = LISBOA_CITY_ID, mat
       alignment: profile.alignment,
       clusterId,
     });
+
+    if (count >= 50 && i % 50 === 0) {
+      const elapsed = ((Date.now() - startedAt) / 1000).toFixed(0);
+      console.log(`  … ${i}/${count} bots (${elapsed}s)`);
+    }
+
+    onProgress?.(i, count);
   }
 
   let matured = 0;
@@ -217,7 +245,52 @@ export async function listSimBots(admin, cityId = LISBOA_CITY_ID) {
   return players ?? [];
 }
 
-export async function cleanupSimBots(admin) {
+export async function resetSimulationGovernance(admin, cityId) {
+  const { data: juntas } = await admin
+    .from("juntas")
+    .select("id")
+    .eq("city_id", cityId);
+
+  const juntaIds = (juntas ?? []).map((junta) => junta.id);
+
+  if (juntaIds.length) {
+    const { data: elections } = await admin
+      .from("elections")
+      .select("id")
+      .in("scope_id", juntaIds);
+
+    const electionIds = (elections ?? []).map((election) => election.id);
+
+    if (electionIds.length) {
+      await admin.from("election_ballots").delete().in("election_id", electionIds);
+      await admin.from("election_investments").delete().in("election_id", electionIds);
+      await admin.from("election_candidates").delete().in("election_id", electionIds);
+      await admin.from("elections").delete().in("id", electionIds);
+    }
+
+    await admin.from("juntas").delete().in("id", juntaIds);
+  }
+
+  await admin
+    .from("clusters")
+    .update({ status: "active", merged_into_junta_id: null })
+    .eq("city_id", cityId);
+
+  await admin
+    .from("players")
+    .update({ junta_id: null })
+    .eq("city_id", cityId);
+
+  await admin
+    .from("city_unlock_events")
+    .delete()
+    .eq("city_id", cityId)
+    .in("trigger_code", ["T04_junta_formed", "T05_offices_l2_open"]);
+
+  return { juntasCleared: juntaIds.length };
+}
+
+export async function cleanupSimBots(admin, cityId = LISBOA_CITY_ID) {
   const { data: bots } = await admin
     .from("players")
     .select("id, auth_user_id, display_name")

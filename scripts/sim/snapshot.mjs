@@ -1,4 +1,6 @@
-export async function captureCitySnapshot(admin, cityId) {
+export async function captureCitySnapshot(admin, cityId, catalogSize = null) {
+  const round2 = (value) => Math.round(value * 100) / 100;
+
   const [
     { count: playerCount },
     { data: city },
@@ -9,6 +11,8 @@ export async function captureCitySnapshot(admin, cityId) {
     { data: actionLogs },
     { data: businesses },
     { data: players },
+    { data: missionCodes },
+    { data: missionAlignLogs },
   ] = await Promise.all([
     admin
       .from("players")
@@ -54,6 +58,15 @@ export async function captureCitySnapshot(admin, cityId) {
       .select("wealth, legal_reputation, criminal_reputation, energy, pressure")
       .eq("city_id", cityId)
       .eq("is_initialized", true),
+    admin
+      .from("action_logs")
+      .select("action_type_id, action_types(code, alignment)")
+      .eq("city_id", cityId),
+    admin
+      .from("action_logs")
+      .select("action_types(alignment)")
+      .eq("city_id", cityId)
+      .in("status", ["success", "failed"]),
   ]);
 
   const wealth = (players ?? []).map((p) => Number(p.wealth));
@@ -72,15 +85,35 @@ export async function captureCitySnapshot(admin, cityId) {
       0,
   };
 
+  const uniqueCodes = new Set();
+  const missionsByAlignment = { law: 0, underworld: 0, neutral: 0 };
+
+  for (const log of missionCodes ?? []) {
+    const ref = log.action_types;
+    const type = Array.isArray(ref) ? ref[0] : ref;
+    if (type?.code) uniqueCodes.add(type.code);
+  }
+
+  for (const log of missionAlignLogs ?? []) {
+    const ref = log.action_types;
+    const type = Array.isArray(ref) ? ref[0] : ref;
+    const alignment = type?.alignment;
+    if (alignment && missionsByAlignment[alignment] != null) {
+      missionsByAlignment[alignment] += 1;
+    }
+  }
+
+  const avgLegal = avg((players ?? []).map((p) => Number(p.legal_reputation)));
+  const avgCrime = avg((players ?? []).map((p) => Number(p.criminal_reputation)));
+
   return {
     at: new Date().toISOString(),
     city: city ?? null,
     players: playerCount ?? 0,
     avgWealth: Math.round(avg(wealth)),
-    avgLegalRep: Math.round(avg((players ?? []).map((p) => p.legal_reputation))),
-    avgCriminalRep: Math.round(
-      avg((players ?? []).map((p) => p.criminal_reputation)),
-    ),
+    avgLegalRep: Math.round(avgLegal),
+    avgCriminalRep: Math.round(avgCrime),
+    repRatio: avgLegal > 0 ? round2(avgCrime / avgLegal) : null,
     avgEnergy: Math.round(avg((players ?? []).map((p) => Number(p.energy)))),
     avgPressure: Math.round(avg((players ?? []).map((p) => Number(p.pressure)))),
     clusters: (clusters ?? []).map((cluster) => ({
@@ -98,6 +131,9 @@ export async function captureCitySnapshot(admin, cityId) {
     elections: elections ?? [],
     unlockTriggers: (unlockEvents ?? []).map((event) => event.trigger_code),
     missions: missionStats,
+    missionsByAlignment,
+    uniqueMissionsRun: uniqueCodes.size,
+    catalogSize,
     activeBusinesses: businesses?.length ?? 0,
   };
 }
@@ -122,6 +158,16 @@ export function printSnapshot(label, snapshot) {
   console.log(
     `Missões: ${snapshot.missions.total} (${snapshot.missions.success} ok, ${snapshot.missions.failed} falha, ${snapshot.missions.running} em curso) · +${snapshot.missions.creditsEarned.toFixed(0)} cr`,
   );
+  if (snapshot.uniqueMissionsRun != null) {
+    console.log(
+      `Tipos distintos jogados: ${snapshot.uniqueMissionsRun}${snapshot.catalogSize ? ` / ${snapshot.catalogSize}` : ""}`,
+    );
+  }
+  if (snapshot.repRatio != null) {
+    console.log(
+      `Ratio crime/lei: ${snapshot.repRatio}x · missões lei ${snapshot.missionsByAlignment?.law ?? 0} · crime ${snapshot.missionsByAlignment?.underworld ?? 0} · neutro ${snapshot.missionsByAlignment?.neutral ?? 0}`,
+    );
+  }
   console.log(
     `Negócios activos: ${snapshot.activeBusinesses} · triggers: ${snapshot.unlockTriggers.join(", ") || "nenhum"}`,
   );
