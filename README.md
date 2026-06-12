@@ -25,7 +25,15 @@ Base web para o MVP de **Duality: Cidade de Influência**, construída em Next.j
    ```bash
    npm run test
    ```
-6. Abrir [http://localhost:3000](http://localhost:3000).
+6. (Opcional) Executar testes E2E (login, ações, descanso):
+   ```bash
+   npm run test:e2e
+   ```
+   Ou tudo de uma vez:
+   ```bash
+   npm run test:all
+   ```
+7. Abrir [http://localhost:3000](http://localhost:3000).
 
 ### Estrutura
 - `src/app` – rotas App Router.

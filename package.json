@@ -7,7 +7,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e:prepare": "node scripts/prepare-e2e.mjs",
+    "test:e2e": "playwright test",
+    "test:all": "npm run test && npm run test:e2e",
     "db:bootstrap": "node scripts/run-bootstrap.mjs",
     "db:bootstrap-file": "node scripts/build-bootstrap.mjs",
     "db:fix-encoding": "node scripts/fix-encoding.mjs",
@@ -25,6 +29,7 @@
     "react-dom": "19.2.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.60.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
