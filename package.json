@@ -21,7 +21,9 @@
     "db:test-character": "node scripts/create-test-character.mjs",
     "db:player-rest": "node scripts/apply-player-rest.mjs",
     "db:seasons": "node scripts/apply-seasons.mjs",
-    "db:governance": "node scripts/apply-governance.mjs"
+    "db:governance": "node scripts/apply-governance.mjs",
+    "db:elections": "node scripts/apply-sql.mjs elections.sql",
+    "db:migrate": "node scripts/apply-sql.mjs governance.sql governance-seeds.sql elections.sql"
   },
   "dependencies": {
     "@supabase/ssr": "^0.7.0",

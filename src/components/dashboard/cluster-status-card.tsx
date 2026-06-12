@@ -78,7 +78,7 @@ export function ClusterStatusCard({ state, cityName }: ClusterStatusCardProps) {
                 {state.junta.player_count ?? state.junta.active_players} membros
               </p>
               <p className="text-emerald-700">
-                Eleições locais em breve (MVP-B)
+                Eleição local aberta quando a junta se forma.
               </p>
             </div>
           ) : state.mergePending ? (

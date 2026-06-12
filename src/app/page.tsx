@@ -6,8 +6,11 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { PlayerStatusCard } from "@/components/dashboard/player-status-card";
 import { DashboardSidebar } from "@/components/dashboard/sidebar";
 import { ClusterStatusCard } from "@/components/dashboard/cluster-status-card";
+import { ElectionCard } from "@/components/dashboard/election-card";
 import { SeasonEpochBanner } from "@/components/dashboard/season-epoch-banner";
+import { loadActiveElectionForPlayer } from "@/lib/game/elections-db";
 import { ensurePlayerGovernance } from "@/lib/game/governance-db";
+import type { ActiveElectionState } from "@/lib/game/elections-db";
 import type { PlayerGovernanceState } from "@/lib/game/governance";
 import { DEFAULT_PLAYER_NAME } from "@/lib/game/player-defaults";
 import type { EpochRow, SeasonRow } from "@/lib/game/season";
@@ -70,6 +73,7 @@ export default async function Home() {
 
   let playerProfile: PlayerProfile | null = null;
   let governanceState: PlayerGovernanceState | null = null;
+  let electionState: ActiveElectionState | null = null;
 
   if (isAuthenticated && user) {
     const { data: player, error: playerError } = await supabase
@@ -167,6 +171,12 @@ export default async function Home() {
     if (playerProfile.id && playerProfile.city_id) {
       governanceState = await ensurePlayerGovernance(
         playerProfile.id,
+        playerProfile.city_id,
+      );
+
+      electionState = await loadActiveElectionForPlayer(
+        playerProfile.id,
+        governanceState?.junta?.id ?? null,
         playerProfile.city_id,
       );
     }
@@ -270,6 +280,16 @@ export default async function Home() {
             <ClusterStatusCard
               state={governanceState}
               cityName={playerProfile?.cities?.name ?? null}
+            />
+          ) : null}
+
+          {electionState ? (
+            <ElectionCard
+              election={electionState.election}
+              candidates={electionState.candidates}
+              playerInfluence={electionState.playerInfluence}
+              selectedCandidateId={electionState.playerBallotCandidateId}
+              currentInvestment={electionState.playerInvestment}
             />
           ) : null}
 

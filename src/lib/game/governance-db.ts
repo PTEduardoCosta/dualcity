@@ -9,6 +9,7 @@ import {
   type JuntaRow,
   type PlayerGovernanceState,
 } from "@/lib/game/governance";
+import { openJuntaElection } from "@/lib/game/elections-db";
 
 const isMissingRelation = (message?: string) =>
   message?.toLowerCase().includes("does not exist") ?? false;
@@ -19,19 +20,82 @@ export async function assignPlayerCluster(
 ): Promise<{ clusterId: string | null; error?: string }> {
   try {
     const admin = createSupabaseAdminClient();
-    const { data, error } = await admin.rpc("assign_player_to_cluster", {
-      p_player_id: playerId,
-      p_city_id: cityId,
-    });
 
-    if (error) {
-      if (isMissingRelation(error.message)) {
-        return { clusterId: null, error: "governance_schema_missing" };
-      }
-      return { clusterId: null, error: error.message };
+    const { data: player, error: playerError } = await admin
+      .from("players")
+      .select("id, city_id")
+      .eq("id", playerId)
+      .maybeSingle();
+
+    if (playerError || !player || player.city_id !== cityId) {
+      return { clusterId: null, error: "Player does not belong to city" };
     }
 
-    return { clusterId: (data as string | null) ?? null };
+    const { data: clusters, error: clusterError } = await admin
+      .from("cluster_overview")
+      .select(
+        "id, city_id, code, name, status, active_players, merged_into_junta_id, created_at, player_count",
+      )
+      .eq("city_id", cityId)
+      .in("status", ["forming", "active"])
+      .order("player_count", { ascending: true })
+      .order("created_at", { ascending: true });
+
+    if (clusterError) {
+      if (isMissingRelation(clusterError.message)) {
+        return { clusterId: null, error: "governance_schema_missing" };
+      }
+      return { clusterId: null, error: clusterError.message };
+    }
+
+    let clusterId =
+      (clusters ?? []).find((cluster) => (cluster.player_count ?? 0) < 8)?.id ??
+      null;
+
+    if (!clusterId) {
+      const nextNum = (clusters?.length ?? 0) + 1;
+      const { data: created, error: createError } = await admin
+        .from("clusters")
+        .insert({
+          city_id: cityId,
+          code: `bairro_${nextNum}`,
+          name: `Bairro ${nextNum}`,
+          status: "forming",
+        })
+        .select("id")
+        .single();
+
+      if (createError || !created) {
+        return { clusterId: null, error: createError?.message ?? "create_failed" };
+      }
+
+      clusterId = created.id;
+    }
+
+    const { error: updateError } = await admin
+      .from("players")
+      .update({ cluster_id: clusterId })
+      .eq("id", playerId);
+
+    if (updateError) {
+      return { clusterId: null, error: updateError.message };
+    }
+
+    const { count } = await admin
+      .from("players")
+      .select("id", { count: "exact", head: true })
+      .eq("cluster_id", clusterId)
+      .eq("is_initialized", true);
+
+    await admin
+      .from("clusters")
+      .update({
+        active_players: count ?? 0,
+        status: (count ?? 0) >= 3 ? "active" : "forming",
+      })
+      .eq("id", clusterId);
+
+    return { clusterId };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";
     return { clusterId: null, error: message };
@@ -197,6 +261,15 @@ export async function evaluateCityGovernance(
             ],
           });
           applied.push(trigger);
+
+          if (!existingTriggers.includes("T05_offices_l2_open")) {
+            await openJuntaElection(cityId, junta.id);
+            await recordUnlockEvent(cityId, "T05_offices_l2_open", {
+              junta_id: junta.id,
+              office_type_code: "presidente_junta",
+            });
+            applied.push("T05_offices_l2_open");
+          }
         }
         continue;
       }

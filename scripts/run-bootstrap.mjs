@@ -37,6 +37,7 @@ const files = [
   "seasons-seeds.sql",
   "governance.sql",
   "governance-seeds.sql",
+  "elections.sql",
 ];
 const sql = files
   .map((file) => {

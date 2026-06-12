@@ -127,14 +127,53 @@ if (!player) {
   }
 }
 
-const { error: clusterError } = await admin.rpc("assign_player_to_cluster", {
-  p_player_id: player.id,
-  p_city_id: character.cityId,
-});
+async function assignCluster(playerId, cityId) {
+  const { data: clusters } = await admin
+    .from("cluster_overview")
+    .select("id, player_count, created_at")
+    .eq("city_id", cityId)
+    .in("status", ["forming", "active"])
+    .order("player_count", { ascending: true })
+    .order("created_at", { ascending: true });
 
-if (clusterError && !clusterError.message.includes("does not exist")) {
-  console.warn("Cluster assignment skipped:", clusterError.message);
+  let clusterId =
+    (clusters ?? []).find((cluster) => (cluster.player_count ?? 0) < 8)?.id ?? null;
+
+  if (!clusterId) {
+    const nextNum = (clusters?.length ?? 0) + 1;
+    const { data: created } = await admin
+      .from("clusters")
+      .insert({
+        city_id: cityId,
+        code: `bairro_${nextNum}`,
+        name: `Bairro ${nextNum}`,
+        status: "forming",
+      })
+      .select("id")
+      .single();
+    clusterId = created?.id ?? null;
+  }
+
+  if (!clusterId) return;
+
+  await admin.from("players").update({ cluster_id: clusterId }).eq("id", playerId);
+
+  const { count } = await admin
+    .from("players")
+    .select("id", { count: "exact", head: true })
+    .eq("cluster_id", clusterId)
+    .eq("is_initialized", true);
+
+  await admin
+    .from("clusters")
+    .update({
+      active_players: count ?? 0,
+      status: (count ?? 0) >= 3 ? "active" : "forming",
+    })
+    .eq("id", clusterId);
 }
+
+await assignCluster(player.id, character.cityId);
 
 const { data: profile, error: profileError } = await admin
   .from("players")
