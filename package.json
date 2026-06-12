@@ -19,7 +19,8 @@
     "db:fix-onboarding": "node scripts/fix-onboarding.mjs",
     "db:test-user": "node scripts/create-test-user.mjs",
     "db:test-character": "node scripts/create-test-character.mjs",
-    "db:player-rest": "node scripts/apply-player-rest.mjs"
+    "db:player-rest": "node scripts/apply-player-rest.mjs",
+    "db:seasons": "node scripts/apply-seasons.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.7.0",

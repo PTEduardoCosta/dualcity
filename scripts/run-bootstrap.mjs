@@ -29,7 +29,7 @@ if (!dbUrl) {
   process.exit(1);
 }
 
-const files = ["schema.sql", "onboarding.sql", "seeds.sql"];
+const files = ["schema.sql", "onboarding.sql", "seeds.sql", "seasons.sql", "seasons-seeds.sql"];
 const sql = files
   .map((file) => {
     const path = resolve(root, "supabase", file);

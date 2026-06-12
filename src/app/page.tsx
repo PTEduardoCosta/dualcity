@@ -5,7 +5,9 @@ import { signOut } from "@/app/actions/auth";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { PlayerStatusCard } from "@/components/dashboard/player-status-card";
 import { DashboardSidebar } from "@/components/dashboard/sidebar";
+import { SeasonEpochBanner } from "@/components/dashboard/season-epoch-banner";
 import { DEFAULT_PLAYER_NAME } from "@/lib/game/player-defaults";
+import type { EpochRow, SeasonRow } from "@/lib/game/season";
 import { syncPlayerEnergyPressure } from "@/lib/game/player-status";
 
 type CitySummary = {
@@ -185,6 +187,46 @@ export default async function Home() {
     cities = data;
   }
 
+  let activeSeason: SeasonRow | null = null;
+  let seasonEpochs: EpochRow[] = [];
+
+  const { data: seasonData, error: seasonError } = await supabase
+    .from("seasons")
+    .select(
+      "id, code, name, tagline, duration_days, epoch_length_days, countdown_days, starts_at, ends_at, is_active",
+    )
+    .eq("is_active", true)
+    .order("starts_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (seasonError) {
+    const relationMissing =
+      seasonError.code === "42P01" ||
+      seasonError.message?.toLowerCase().includes("does not exist");
+    if (relationMissing) {
+      schemaReady = false;
+    } else {
+      console.error("Erro ao consultar temporada:", seasonError.message);
+    }
+  } else if (seasonData) {
+    activeSeason = seasonData;
+
+    const { data: epochData, error: epochError } = await supabase
+      .from("epochs")
+      .select(
+        "id, season_id, ordinal, code, name, theme_title, theme_subtitle, narrator_intro, teaches, dilemma_teaser, day_offset, duration_days",
+      )
+      .eq("season_id", seasonData.id)
+      .order("ordinal", { ascending: true });
+
+    if (epochError) {
+      console.error("Erro ao consultar épocas:", epochError.message);
+    } else if (epochData) {
+      seasonEpochs = epochData;
+    }
+  }
+
   return (
     <div className="mx-auto min-h-screen w-full max-w-6xl px-4 py-10 sm:px-6 lg:px-10">
       <div className="grid gap-8 lg:grid-cols-[320px_minmax(0,1fr)]">
@@ -207,6 +249,10 @@ export default async function Home() {
               ligados através da sidebar.
             </p>
           </header>
+
+          {activeSeason && seasonEpochs.length > 0 ? (
+            <SeasonEpochBanner season={activeSeason} epochs={seasonEpochs} />
+          ) : null}
 
           <section className="grid gap-6 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
             <h2 className="text-xl font-semibold text-zinc-900">
