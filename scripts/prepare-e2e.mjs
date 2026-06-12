@@ -96,6 +96,8 @@ const { data: existing } = await admin
   .maybeSingle();
 
 if (existing) {
+  await admin.from("action_logs").delete().eq("player_id", existing.id);
+
   const { error } = await admin
     .from("players")
     .update(playerPayload)

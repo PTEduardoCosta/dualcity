@@ -5,7 +5,6 @@ import { useFormStatus } from "react-dom";
 
 import {
   performRestAction,
-  performTestAction,
 } from "@/app/actions/player";
 import {
   isTimestampActive,
@@ -78,10 +77,6 @@ export function PlayerStatusActions({
   restCooldownUntil,
 }: PlayerStatusActionsProps) {
   const initialActionState = { status: null, message: null } as const;
-  const [actionState, actionFormAction] = useActionState(
-    performTestAction,
-    initialActionState,
-  );
   const [restState, restFormAction] = useActionState(
     performRestAction,
     initialActionState,
@@ -102,21 +97,6 @@ export function PlayerStatusActions({
 
   return (
     <div className="grid gap-4">
-      <form
-        action={actionFormAction}
-        className="grid gap-3 rounded-xl border border-zinc-200 bg-white/80 p-4 shadow-sm"
-      >
-        <div>
-          <h3 className="text-sm font-semibold text-zinc-900">Ação de teste</h3>
-          <p className="text-xs text-zinc-500">
-            Consome 10 energia e aumenta 5 pontos de pressão. Bloqueada enquanto
-            descansas em casa.
-          </p>
-        </div>
-        <SubmitButton label="Executar ação" disabled={isRestLocked} />
-        <Message status={actionState.status} message={actionState.message} />
-      </form>
-
       <div className="grid gap-3 rounded-xl border border-zinc-200 bg-zinc-50/80 p-4">
         <div>
           <h3 className="text-sm font-semibold text-zinc-900">

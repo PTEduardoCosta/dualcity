@@ -49,13 +49,15 @@ test.describe("Core loop", () => {
     await expect(page.getByText("0 / 100").first()).toBeVisible();
   });
 
-  test("ação de teste altera energia e pressão", async ({ page }) => {
-    await page.getByRole("button", { name: "Executar ação" }).click();
+  test("missão rápida altera energia", async ({ page }) => {
+    await page
+      .getByRole("button", { name: "Iniciar missão" })
+      .first()
+      .click();
     await expect(
-      page.getByText("Ação concluída: -10 energia, +5 pressão."),
+      page.getByText(/Missão concluída|Missão falhou|Missão iniciada/),
     ).toBeVisible();
-    await expect(page.getByText("90 / 100")).toBeVisible();
-    await expect(page.getByText("5 / 100")).toBeVisible();
+    await expect(page.getByText(/9[0-7] \/ 100/).first()).toBeVisible();
   });
 
   test("estimulante custa créditos e altera estado", async ({ page }) => {
@@ -76,8 +78,8 @@ test.describe("Core loop", () => {
     ).toBeVisible();
     await expect(page.getByText(/A descansar até/)).toBeVisible();
     await expect(
-      page.getByRole("button", { name: "Executar ação" }),
-    ).toBeDisabled();
+      page.getByText(/missões bloqueadas|Estás a descansar/),
+    ).toBeVisible();
   });
 
   test("/onboarding redireciona jogador inicializado", async ({ page }) => {

@@ -18,13 +18,13 @@ const NAV_ITEMS: NavItem[] = [
     label: "Ações",
     description: "Missões disponíveis e ciclo diário.",
     href: "#acoes",
-    status: "disabled",
+    status: "active",
   },
   {
     label: "Economia",
     description: "Negócios, investimentos e fluxo de créditos.",
     href: "#economia",
-    status: "disabled",
+    status: "active",
   },
   {
     label: "Rede Social",
@@ -45,8 +45,8 @@ export function DashboardSidebar() {
           Painel da Cidade
         </h1>
         <p className="text-sm text-zinc-500">
-          Usa esta coluna para navegar entre os subsistemas do MVP. Apenas a
-          secção de perfil está ativa nesta fase.
+          Usa esta coluna para navegar entre os subsistemas do MVP. Perfil,
+          ações e economia estão activos nesta fase.
         </p>
       </header>
 

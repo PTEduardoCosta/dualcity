@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import pg from "pg";
+import { createPgClient } from "./pg-config.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const envPath = resolve(root, ".env.local");
@@ -18,23 +18,20 @@ if (existsSync(envPath)) {
   }
 }
 
-const dbUrl = process.env.SUPABASE_DB_URL;
-if (!dbUrl) {
-  console.error(
-    "Missing SUPABASE_DB_URL in .env.local — add the Postgres connection string from Supabase.",
-  );
-  process.exit(1);
-}
-
 const files = ["governance.sql", "governance-seeds.sql"];
 const sql = files
   .map((file) => readFileSync(resolve(root, "supabase", file), "utf8"))
   .join("\n\n");
 
-const client = new pg.Client({ connectionString: dbUrl });
+let client;
+try {
+  client = await createPgClient();
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
 
 try {
-  await client.connect();
   await client.query(sql);
   console.log("Governance schema and seeds applied.");
 } catch (error) {

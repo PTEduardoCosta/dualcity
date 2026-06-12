@@ -7,13 +7,20 @@ import { PlayerStatusCard } from "@/components/dashboard/player-status-card";
 import { DashboardSidebar } from "@/components/dashboard/sidebar";
 import { ClusterStatusCard } from "@/components/dashboard/cluster-status-card";
 import { ElectionCard } from "@/components/dashboard/election-card";
+import { EconomyCard } from "@/components/dashboard/economy-card";
+import { ActionsCard } from "@/components/dashboard/actions-card";
 import { SeasonEpochBanner } from "@/components/dashboard/season-epoch-banner";
 import { loadActiveElectionForPlayer } from "@/lib/game/elections-db";
+import { loadPlayerMissionState } from "@/lib/game/actions-db";
+import { loadPlayerEconomyState } from "@/lib/game/economy-db";
+import type { PlayerEconomyState } from "@/lib/game/economy-db";
 import { ensurePlayerGovernance } from "@/lib/game/governance-db";
 import type { ActiveElectionState } from "@/lib/game/elections-db";
+import type { PlayerMissionState } from "@/lib/game/actions-db";
 import type { PlayerGovernanceState } from "@/lib/game/governance";
 import { DEFAULT_PLAYER_NAME } from "@/lib/game/player-defaults";
 import type { EpochRow, SeasonRow } from "@/lib/game/season";
+import { buildSeasonState } from "@/lib/game/season";
 import { syncPlayerEnergyPressure } from "@/lib/game/player-status";
 
 type CitySummary = {
@@ -74,6 +81,8 @@ export default async function Home() {
   let playerProfile: PlayerProfile | null = null;
   let governanceState: PlayerGovernanceState | null = null;
   let electionState: ActiveElectionState | null = null;
+  let missionState: PlayerMissionState | null = null;
+  let economyState: PlayerEconomyState | null = null;
 
   if (isAuthenticated && user) {
     const { data: player, error: playerError } = await supabase
@@ -249,6 +258,29 @@ export default async function Home() {
     }
   }
 
+  if (playerProfile?.id && playerProfile.city_id) {
+    const cityLevel = playerProfile.cities?.level ?? 1;
+    const seasonState =
+      activeSeason && seasonEpochs.length > 0
+        ? buildSeasonState(activeSeason, seasonEpochs)
+        : null;
+
+    missionState = await loadPlayerMissionState(
+      playerProfile.id,
+      playerProfile.city_id,
+      {
+        cityLevel,
+        cityMorality: playerProfile.cities?.morality ?? 50,
+        epochOrdinal: seasonState?.currentEpoch?.ordinal ?? null,
+      },
+    );
+
+    economyState = await loadPlayerEconomyState(
+      playerProfile.id,
+      playerProfile.city_id,
+    );
+  }
+
   return (
     <div className="mx-auto min-h-screen w-full max-w-6xl px-4 py-10 sm:px-6 lg:px-10">
       <div className="grid gap-8 lg:grid-cols-[320px_minmax(0,1fr)]">
@@ -292,6 +324,19 @@ export default async function Home() {
               currentInvestment={electionState.playerInvestment}
             />
           ) : null}
+
+          {missionState ? (
+            <ActionsCard
+              available={missionState.available}
+              catalog={missionState.catalog}
+              activeLog={missionState.activeLog}
+              recentLogs={missionState.recentLogs}
+              player={missionState.player}
+              context={missionState.context}
+            />
+          ) : null}
+
+          {economyState ? <EconomyCard state={economyState} /> : null}
 
           <section className="grid gap-6 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
             <h2 className="text-xl font-semibold text-zinc-900">
@@ -440,8 +485,10 @@ export default async function Home() {
           </section>
 
           <section
-            id="acoes"
-            className="grid gap-4 rounded-2xl border border-dashed border-zinc-300 bg-white/70 p-6 text-sm text-zinc-500"
+            id="acoes-fallback"
+            className={`grid gap-4 rounded-2xl border border-dashed border-zinc-300 bg-white/70 p-6 text-sm text-zinc-500 ${
+              missionState ? "hidden" : ""
+            }`}
           >
             <h2 className="text-lg font-semibold text-zinc-700">
               Ações e Missões (brevemente)
@@ -454,8 +501,10 @@ export default async function Home() {
           </section>
 
           <section
-            id="economia"
-            className="grid gap-4 rounded-2xl border border-dashed border-zinc-300 bg-white/70 p-6 text-sm text-zinc-500"
+            id="economia-fallback"
+            className={`grid gap-4 rounded-2xl border border-dashed border-zinc-300 bg-white/70 p-6 text-sm text-zinc-500 ${
+              economyState ? "hidden" : ""
+            }`}
           >
             <h2 className="text-lg font-semibold text-zinc-700">
               Economia e Negócios (brevemente)

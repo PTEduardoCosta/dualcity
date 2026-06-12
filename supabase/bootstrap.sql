@@ -304,7 +304,8 @@ values
   ('c3b0c0f7-2a62-4d4e-af41-4ecb4c446a19', 'public_tender_lvl2', 'Concorrer a Contrato Público', 'Entregar proposta para serviços municipais de média escala.', 'law', 3, 8, 4, 45, -5, 30),
   ('f7c31c9c-ec63-4dfd-aea0-71c5b0728984', 'street_racket_lvl1', 'Cobrança de Proteção', 'Recolher taxas em bairros com pouca vigilância.', 'underworld', 2, 7, 6, -10, 35, 20),
   ('4a2f2d0b-7a35-4c6b-a9de-b3c5f5dbe1d2', 'cyber_heist_lvl3', 'Roubo Cibernético Regional', 'Infiltrar sistemas financeiros para desviar fundos discretamente.', 'underworld', 4, 9, 12, -20, 65, 45),
-  ('dc4bd942-6fa4-4d05-8963-932e7f6f21a0', 'dual_smuggling_lvl2', 'Operação de Contrabando Mista', 'Coordena rede híbrida que envolve contactos legais e ilegais.', 'neutral', 3, 8, 5, 10, 20, 30)
+  ('dc4bd942-6fa4-4d05-8963-932e7f6f21a0', 'dual_smuggling_lvl2', 'Operação de Contrabando Mista', 'Coordena rede híbrida que envolve contactos legais e ilegais.', 'neutral', 3, 8, 5, 10, 20, 30),
+  ('a8e4f901-2b3c-4d5e-8f7a-1b2c3d4e5f60', 'quick_intel_lvl1', 'Passeio de Reconhecimento', 'Recolhe informação local sem expor a rede. Conclusão imediata.', 'neutral', 1, 3, -1, 5, 5, 0)
 on conflict (code) do update
 set
   name = excluded.name,

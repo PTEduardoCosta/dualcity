@@ -36,6 +36,8 @@ const checks = [
   "elections",
   "election_candidates",
   "player_influence",
+  "business_types",
+  "player_businesses",
 ];
 
 for (const table of checks) {

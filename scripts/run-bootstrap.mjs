@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import pg from "pg";
+import { createPgClient } from "./pg-config.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const envPath = resolve(root, ".env.local");
@@ -18,17 +18,6 @@ if (existsSync(envPath)) {
   }
 }
 
-const dbUrl = process.env.SUPABASE_DB_URL;
-if (!dbUrl) {
-  console.error(
-    "Missing SUPABASE_DB_URL in .env.local\n\n" +
-      "Add your database connection string from:\n" +
-      "Supabase Dashboard → Project Settings → Database → Connection string (URI)\n" +
-      "Use the direct connection (port 5432) or session pooler.\n",
-  );
-  process.exit(1);
-}
-
 const files = [
   "schema.sql",
   "onboarding.sql",
@@ -38,6 +27,8 @@ const files = [
   "governance.sql",
   "governance-seeds.sql",
   "elections.sql",
+  "economy.sql",
+  "economy-seeds.sql",
 ];
 const sql = files
   .map((file) => {
@@ -46,13 +37,15 @@ const sql = files
   })
   .join("\n\n");
 
-const client = new pg.Client({
-  connectionString: dbUrl,
-  ssl: { rejectUnauthorized: false },
-});
+let client;
+try {
+  client = await createPgClient();
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
 
 try {
-  await client.connect();
   console.log("Connected. Running schema.sql → onboarding.sql → seeds.sql ...");
   await client.query(sql);
   const { rows } = await client.query(
