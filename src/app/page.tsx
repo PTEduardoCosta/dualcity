@@ -5,7 +5,10 @@ import { signOut } from "@/app/actions/auth";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { PlayerStatusCard } from "@/components/dashboard/player-status-card";
 import { DashboardSidebar } from "@/components/dashboard/sidebar";
+import { ClusterStatusCard } from "@/components/dashboard/cluster-status-card";
 import { SeasonEpochBanner } from "@/components/dashboard/season-epoch-banner";
+import { ensurePlayerGovernance } from "@/lib/game/governance-db";
+import type { PlayerGovernanceState } from "@/lib/game/governance";
 import { DEFAULT_PLAYER_NAME } from "@/lib/game/player-defaults";
 import type { EpochRow, SeasonRow } from "@/lib/game/season";
 import { syncPlayerEnergyPressure } from "@/lib/game/player-status";
@@ -26,6 +29,7 @@ type CityRef = {
 };
 
 type PlayerProfile = {
+  id?: string;
   display_name: string;
   nationality: string | null;
   archetype: string | null;
@@ -65,12 +69,13 @@ export default async function Home() {
   const isAuthenticated = Boolean(user);
 
   let playerProfile: PlayerProfile | null = null;
+  let governanceState: PlayerGovernanceState | null = null;
 
   if (isAuthenticated && user) {
     const { data: player, error: playerError } = await supabase
       .from("players")
       .select(
-        "display_name, nationality, archetype, intelligence, strength, charisma, is_initialized, city_id, cities(name, level, morality), energy, pressure, wealth, addiction, rest_locked_until, rest_cooldown_until, energy_updated_at, pressure_updated_at",
+        "id, display_name, nationality, archetype, intelligence, strength, charisma, is_initialized, city_id, cities(name, level, morality), energy, pressure, wealth, addiction, rest_locked_until, rest_cooldown_until, energy_updated_at, pressure_updated_at",
       )
       .eq("auth_user_id", user.id)
       .maybeSingle();
@@ -101,7 +106,7 @@ export default async function Home() {
           is_initialized: false,
         })
         .select(
-          "display_name, nationality, archetype, intelligence, strength, charisma, is_initialized, city_id, cities(name, level, morality), energy, pressure, wealth, addiction, rest_locked_until, rest_cooldown_until, energy_updated_at, pressure_updated_at",
+          "id, display_name, nationality, archetype, intelligence, strength, charisma, is_initialized, city_id, cities(name, level, morality), energy, pressure, wealth, addiction, rest_locked_until, rest_cooldown_until, energy_updated_at, pressure_updated_at",
         )
         .single();
 
@@ -130,7 +135,7 @@ export default async function Home() {
     const { data: fallbackPlayer } = await supabase
       .from("players")
       .select(
-        "display_name, nationality, archetype, intelligence, strength, charisma, is_initialized, city_id, cities(name, level, morality), energy, pressure, wealth, addiction, rest_locked_until, rest_cooldown_until, energy_updated_at, pressure_updated_at",
+        "id, display_name, nationality, archetype, intelligence, strength, charisma, is_initialized, city_id, cities(name, level, morality), energy, pressure, wealth, addiction, rest_locked_until, rest_cooldown_until, energy_updated_at, pressure_updated_at",
       )
       .eq("auth_user_id", user.id)
       .maybeSingle();
@@ -158,6 +163,13 @@ export default async function Home() {
       energy_updated_at: synced.energyUpdatedAt.toISOString(),
       pressure_updated_at: synced.pressureUpdatedAt.toISOString(),
     };
+
+    if (playerProfile.id && playerProfile.city_id) {
+      governanceState = await ensurePlayerGovernance(
+        playerProfile.id,
+        playerProfile.city_id,
+      );
+    }
   }
 
   let cities: CitySummary[] = [];
@@ -252,6 +264,13 @@ export default async function Home() {
 
           {activeSeason && seasonEpochs.length > 0 ? (
             <SeasonEpochBanner season={activeSeason} epochs={seasonEpochs} />
+          ) : null}
+
+          {governanceState ? (
+            <ClusterStatusCard
+              state={governanceState}
+              cityName={playerProfile?.cities?.name ?? null}
+            />
           ) : null}
 
           <section className="grid gap-6 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">

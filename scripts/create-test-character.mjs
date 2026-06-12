@@ -127,6 +127,15 @@ if (!player) {
   }
 }
 
+const { error: clusterError } = await admin.rpc("assign_player_to_cluster", {
+  p_player_id: player.id,
+  p_city_id: character.cityId,
+});
+
+if (clusterError && !clusterError.message.includes("does not exist")) {
+  console.warn("Cluster assignment skipped:", clusterError.message);
+}
+
 const { data: profile, error: profileError } = await admin
   .from("players")
   .select(

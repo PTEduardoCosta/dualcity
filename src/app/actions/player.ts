@@ -6,6 +6,10 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { clamp, round2 } from "@/lib/game/math";
 import { applyPassiveRegeneration } from "@/lib/game/player-status";
 import {
+  assignPlayerCluster,
+  evaluateCityGovernance,
+} from "@/lib/game/governance-db";
+import {
   isTimestampActive,
   resolveRestOutcome,
   STARTING_WEALTH,
@@ -143,6 +147,17 @@ export async function completeOnboarding(
 
   if (updateError) {
     return { error: `Erro ao guardar personagem: ${updateError.message}` };
+  }
+
+  const { data: playerRow, error: playerLookupError } = await supabase
+    .from("players")
+    .select("id")
+    .eq("auth_user_id", user.id)
+    .maybeSingle();
+
+  if (!playerLookupError && playerRow?.id) {
+    await assignPlayerCluster(playerRow.id, cityId);
+    await evaluateCityGovernance(cityId);
   }
 
   revalidatePath("/");
